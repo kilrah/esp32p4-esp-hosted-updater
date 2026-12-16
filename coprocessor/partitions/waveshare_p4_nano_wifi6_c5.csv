@@ -1,0 +1,13 @@
+# Partition table of the ESP32-C5 coprocessor on the Waveshare ESP32-P4-NANO-WIFI6-DB,
+# as shipped by Waveshare (read back from a board). The table itself lives at 0xC000.
+# ESP-IDF Partition Table
+# Name, Type, SubType, Offset, Size, Flags
+esp_secure_cert,63,6,0xd000,8K,encrypted
+nvs_key,data,nvs_keys,0xf000,4K,encrypted
+nvs,data,nvs,0x10000,24K,
+otadata,data,ota,0x16000,8K,
+phy_init,data,phy,0x18000,4K,
+ota_0,app,ota_0,0x20000,1920K,
+ota_1,app,ota_1,0x200000,1920K,
+reserved,6,6,0x3e0000,104K,
+fctry,data,nvs,0x3fa000,24K,

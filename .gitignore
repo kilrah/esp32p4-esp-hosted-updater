@@ -1,0 +1,9 @@
+/work/
+/backups/
+/firmware/managed_components/
+/firmware/dependencies.lock
+/firmware/build/
+/firmware/sdkconfig
+/firmware/sdkconfig.old
+__pycache__/
+/.vscode/

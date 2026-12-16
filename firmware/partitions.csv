@@ -1,0 +1,11 @@
+# ESP-Hosted coprocessor updater partition table (fits in 4 MB of flash).
+#
+# The coprocessor image is NOT compiled into the app: updater.py writes it,
+# preceded by a 4 KB header (magic, size, SHA-256, version), into "cp_fw".
+# This way the same build can install any coprocessor firmware version.
+#
+# Name,    Type, SubType, Offset,   Size,     Flags
+nvs,       data, nvs,     0x9000,   0x6000,
+phy_init,  data, phy,     0xf000,   0x1000,
+factory,   app,  factory, 0x10000,  0x1F0000,
+cp_fw,     data, 0x40,    0x200000, 0x200000,

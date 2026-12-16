@@ -1,0 +1,18 @@
+menu "Coprocessor updater"
+
+	config UPDATER_HOST_GEN_NAME
+		string "ESP-Hosted host generation (informational)"
+		default "3.x"
+		help
+			Set by updater.py to the ESP-Hosted host generation the
+			build uses ("2.x" or "3.x"); only printed in the log.
+
+	config UPDATER_DEBUG_LOGS
+		bool "Verbose ESP-Hosted logs"
+		default n
+		select LOG_MAXIMUM_LEVEL_DEBUG
+		help
+			Enable debug logs of ESP-Hosted at runtime (SDMMC driver
+			logs stay at info level to keep the bus timing intact).
+
+endmenu

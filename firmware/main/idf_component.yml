@@ -1,0 +1,11 @@
+dependencies:
+  idf:
+    version: ">=5.5"
+  # ESP-Hosted 3.x host is backward compatible with 0.0.6+/1.x/2.x/3.x
+  # coprocessor firmware, so it can upgrade (or downgrade) any of them.
+  espressif/esp_hosted:
+    version: "~3.1.0"
+  espressif/esp_wifi_remote:
+    version: ">=1.3.1"
+    rules:
+      - if: "idf_version <6.1"

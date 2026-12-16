@@ -1,0 +1,16 @@
+# Base configuration for the ESP-Hosted coprocessor updater (host = ESP32-P4).
+# updater.py appends a generated fragment selecting the P4 chip revision,
+# the coprocessor target and the board / SDIO pin preset.
+CONFIG_IDF_TARGET="esp32p4"
+
+CONFIG_ESP_HOSTED=y
+CONFIG_ESP_HOSTED_HOST_FEAT_WIFI=y
+
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

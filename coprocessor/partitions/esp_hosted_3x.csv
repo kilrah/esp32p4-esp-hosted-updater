@@ -1,0 +1,8 @@
+# Stock ESP-Hosted 3.x partition table of the coprocessor example (partitions_eh_cp_ota_4m.csv),
+# used for ESP32-C5 and ESP32-C6. The table itself lives at the default 0x8000.
+# Name, Type, SubType, Offset, Size, Flags
+nvs,        data, nvs,     0x9000,   0x4000
+otadata,    data, ota,     0xd000,   0x2000
+phy_init,   data, phy,     0xf000,   0x1000
+ota_0,      app,  ota_0,   0x10000,  0x1C0000
+ota_1,      app,  ota_1,   0x1D0000, 0x1C0000
