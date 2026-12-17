@@ -47,25 +47,7 @@ FLAG_FORCE = 1
 
 MIN_IDF = (5, 5)
 
-# Board presets: sdkconfig lines selecting ESP-Hosted's built-in board pinouts.
-BOARD_PRESETS = {
-    "esp32c6": {
-        "function-ev": ("ESP32-P4-Function-EV-Board (C6)", ["CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD=y"]),
-        "p4-c6-core": ("ESP32-P4 + C6 Core Board", ["CONFIG_ESP_HOSTED_P4_C6_CORE_BOARD=y"]),
-        "p4-eye": ("ESP32-P4-EYE", ["CONFIG_ESP32P4_EYE_C6_BOARD=y"]),
-        "m5-tab5": ("M5Stack Tab5", ["CONFIG_ESP32P4_TAB5_C6_BOARD=y"]),
-        "waveshare-nano": ("Waveshare ESP32-P4-NANO (on-board C6)", ["CONFIG_ESP_HOSTED_P4X_C5_DEV_BOARD_FUNC_BOARD=y"]),
-    },
-    "esp32c5": {
-        "p4x-function-ev": ("ESP32-P4X-Function-EV-Board (on-board C5)",
-                            ["CONFIG_ESP_HOSTED_P4X_C5_DEV_BOARD_FUNC_BOARD=y"]),
-        "waveshare-nano-wifi6-db": ("Waveshare ESP32-P4-NANO-WIFI6-DB (on-board C5)",
-                            ["CONFIG_ESP_HOSTED_P4X_C5_DEV_BOARD_FUNC_BOARD=y"]),
-        "function-ev": ("ESP32-P4-Function-EV-Board with C5 module",
-                            ["CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD=y"]),
-        "p4-c5-core": ("ESP32-P4 + C5 Core Board", ["CONFIG_ESP_HOSTED_P4_C5_CORE_BOARD=y"]),
-    },
-}
+# Board definitions live in boards.py; see load_boards() below.
 CUSTOM_PIN_NAMES = ["clk", "cmd", "d0", "d1", "d2", "d3", "reset"]
 
 # ESP-Hosted host component per generation. The host generation has to suit
@@ -74,20 +56,6 @@ CUSTOM_PIN_NAMES = ["clk", "cmd", "d0", "d1", "d2", "d3", "reset"]
 # ESP32-P4-NANO), and a 2.x host cannot talk to a 3.x coprocessor.
 HOST_GENS = {"2": "~2.13.1", "3": "~3.1.0"}
 
-# Boards whose coprocessor does not use the default partition layout (table at
-# 0x8000). The prebuilt esphome images bootloop on them, so the coprocessor
-# firmware is built locally with the board's own table (see cpbuild.py).
-CP_LAYOUTS = {
-    ("esp32c5", "waveshare-nano-wifi6-db"): {
-        "name": "waveshare-p4-nano",
-        "csv": ROOT / "coprocessor" / "partitions" / "waveshare_p4_nano_wifi6_c5.csv",
-        "offset": "0xC000",
-        # Identical to the stock ESP-Hosted 2.x C5 table: the prebuilt 2.x
-        # images fit it, only 3.x needs a local build.
-        "gen": 2,
-        "label": "Waveshare ESP32-P4-NANO-WIFI6-DB layout (stock 2.x C5, table at 0xC000)",
-    },
-}
 # Stock coprocessor layouts per ESP-Hosted generation. An OTA keeps the
 # coprocessor's bootloader and partition table, so they stay as the firmware it
 # shipped with left them. On the ESP32-C5 the generations differ: 2.x keeps the
@@ -105,6 +73,41 @@ CP_STOCK_LAYOUTS = {
 # ESP-IDF used for local coprocessor builds: esphome builds with the release
 # ESPHome recommends (5.5.x at the time of writing); prefer a matching install.
 CP_BUILD_IDF = (5, 5)
+
+
+def load_boards() -> dict[tuple[str, str], dict]:
+    """Board definitions from boards.py, keyed by (coprocessor, preset id)."""
+    import boards
+    out: dict[tuple[str, str], dict] = {}
+    for b in boards.BOARDS:
+        where = f"boards.py entry {b.get('id', '?')!r}"
+        for field in ("id", "coprocessor", "name", "sdkconfig"):
+            if field not in b:
+                raise SystemExit(f"{where}: missing '{field}'")
+        if b["coprocessor"] not in COPROCESSORS:
+            raise SystemExit(f"{where}: unknown coprocessor {b['coprocessor']!r}")
+        if b["id"] == "custom":
+            raise SystemExit(f"{where}: 'custom' is reserved")
+        key = (b["coprocessor"], b["id"])
+        if key in out:
+            raise SystemExit(f"{where}: duplicate id for {b['coprocessor']}")
+        b = dict(b)
+        if b.get("cp_layout"):
+            layout = dict(b["cp_layout"])
+            for field in ("name", "csv", "offset", "gen"):
+                if field not in layout:
+                    raise SystemExit(f"{where}: cp_layout missing '{field}'")
+            layout["csv"] = ROOT / layout["csv"]
+            b["cp_layout"] = layout
+        out[key] = b
+    return out
+
+
+BOARDS = load_boards()
+
+
+def boards_for(chip: str) -> dict[str, dict]:
+    return {bid: b for (c, bid), b in BOARDS.items() if c == chip}
 
 
 # --------------------------------------------------------------------------- #
@@ -448,7 +451,7 @@ def sdkconfig_fragment(args, gen: str) -> str:
         lines += [f"{prefix}{n.upper()}={p[n]}" for n in ("clk", "cmd", "d0", "d1", "d2", "d3")]
         lines.append(f"{reset}={p['reset']}")
     else:
-        lines += BOARD_PRESETS[args.coprocessor][args.board][1]
+        lines += BOARDS[(args.coprocessor, args.board)]["sdkconfig"]
     if args.debug:
         lines.append("CONFIG_UPDATER_DEBUG_LOGS=y")
     return "\n".join(lines) + "\n"
@@ -535,7 +538,8 @@ def cp_layout(args) -> dict | None:
         return {"name": "custom-" + csv.stem, "csv": csv, "offset": args.cp_table_offset}
     if args.cp_table_offset:
         die("--cp-table-offset needs --cp-partitions")
-    return CP_LAYOUTS.get((args.coprocessor, args.board))
+    board = BOARDS.get((args.coprocessor, args.board))
+    return board.get("cp_layout") if board else None
 
 
 def cp_build_idf(idf: Idf) -> Idf:
@@ -730,9 +734,9 @@ def interactive(args, idf_probe) -> None:
                                       [(k, v) for k, v in COPROCESSORS.items()], default=1)
 
     if not args.board:
-        presets = BOARD_PRESETS[args.coprocessor]
+        presets = boards_for(args.coprocessor)
         args.board = ask_choice("Board / SDIO wiring preset:",
-                                [(k, v[0]) for k, v in presets.items()]
+                                [(k, v["name"]) for k, v in presets.items()]
                                 + [("custom", "Custom SDIO pins (enter GPIO numbers)")])
     if args.board == "custom" and not args.pins:
         print("\nEnter the P4 GPIOs wired to the coprocessor (SDIO slot 1, 4-bit):")
@@ -868,11 +872,11 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.list_boards:
-        for chip, presets in BOARD_PRESETS.items():
+        for chip in dict.fromkeys(c for c, _ in BOARDS):  # boards.py order (C6 first)
             print(f"{COPROCESSORS[chip]}:")
-            for k, (label, _) in presets.items():
-                print(f"  {k:16} {label}")
-        print("Any:\n  custom           custom SDIO pins via --pins")
+            for k, b in boards_for(chip).items():
+                print(f"  {k:24} {b['name']}")
+        print(f"Any:\n  {'custom':24} custom SDIO pins via --pins")
         return
     if args.list_versions:
         if not args.coprocessor:
@@ -909,7 +913,7 @@ def main() -> None:
                 "and (unless --build-only) --port and --backup/--no-backup")
         interactive(args, idf_probe)
 
-    if args.board != "custom" and args.board not in BOARD_PRESETS[args.coprocessor]:
+    if args.board != "custom" and (args.coprocessor, args.board) not in BOARDS:
         die(f"Unknown board '{args.board}' for {args.coprocessor}; see --list-boards")
     if args.board == "custom" and not args.pins:
         die("--board custom requires --pins CLK CMD D0 D1 D2 D3 RESET")

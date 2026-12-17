@@ -115,6 +115,10 @@ Useful extras:
 Many third-party boards copy the Function-EV-Board wiring
 (CLK 18, CMD 19, D0–D3 14–17, reset 54), so try `function-ev` first.
 
+The presets are defined in [`boards.py`](boards.py), one entry per board with its
+wiring sdkconfig options and, if needed, its coprocessor partition layout. To add a
+board, copy an entry there; the fields are described at the top of the file.
+
 ## What happens
 
 1. The chosen firmware is downloaded and checked against the manifest's SHA-256,
@@ -267,6 +271,7 @@ adapter.
 
 ```
 updater.py               CLI: wizard, download, build, backup, flash, monitor, restore
+boards.py                board presets (wiring, coprocessor partition layout)
 cpbuild.py               local coprocessor firmware builds (non-default partition layouts)
 coprocessor/partitions/  coprocessor partition tables of known boards and stock layouts
 firmware/                ESP-IDF project for the ESP32-P4 updater
