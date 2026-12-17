@@ -40,6 +40,7 @@ COPROCESSORS = {"esp32c5": "ESP32-C5", "esp32c6": "ESP32-C6"}
 # Must match firmware/partitions.csv and firmware/main/main.c
 CP_FW_PARTITION_OFFSET = 0x200000
 CP_FW_PARTITION_SIZE = 0x200000
+UPDATER_FLASH_SPAN = CP_FW_PARTITION_OFFSET + CP_FW_PARTITION_SIZE  # everything the updater occupies
 CP_FW_IMAGE_OFFSET = 0x1000
 HDR_MAGIC = b"EHUPDv1\0"
 FLAG_FORCE = 1
@@ -58,7 +59,7 @@ BOARD_PRESETS = {
     "esp32c5": {
         "p4x-function-ev": ("ESP32-P4X-Function-EV-Board (on-board C5)",
                             ["CONFIG_ESP_HOSTED_P4X_C5_DEV_BOARD_FUNC_BOARD=y"]),
-        "waveshare-nano-wifi6": ("Waveshare ESP32-P4-NANO-WIFI6-DB (on-board C5)",
+        "waveshare-nano-wifi6-db": ("Waveshare ESP32-P4-NANO-WIFI6-DB (on-board C5)",
                             ["CONFIG_ESP_HOSTED_P4X_C5_DEV_BOARD_FUNC_BOARD=y"]),
         "function-ev": ("ESP32-P4-Function-EV-Board with C5 module",
                             ["CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD=y"]),
@@ -77,7 +78,7 @@ HOST_GENS = {"2": "~2.13.1", "3": "~3.1.0"}
 # 0x8000). The prebuilt esphome images bootloop on them, so the coprocessor
 # firmware is built locally with the board's own table (see cpbuild.py).
 CP_LAYOUTS = {
-    ("esp32c5", "waveshare-nano-wifi6"): {
+    ("esp32c5", "waveshare-nano-wifi6-db"): {
         "name": "waveshare-p4-nano",
         "csv": ROOT / "coprocessor" / "partitions" / "waveshare_p4_nano_wifi6_c5.csv",
         "offset": "0xC000",
@@ -300,7 +301,8 @@ class Idf:
         if r.returncode != 0:
             die(f"idf.py {' '.join(args)} failed")
 
-    _ESPTOOL_RENAMED = {"flash_id", "read_flash", "write_flash", "default_reset", "hard_reset"}
+    _ESPTOOL_RENAMED = {"flash_id", "read_flash", "write_flash", "erase_region", "default_reset",
+                        "hard_reset"}
 
     def esptool_major(self) -> int:
         if not hasattr(self, "_esptool_major"):
@@ -699,7 +701,18 @@ def run(args, idf: Idf) -> None:
         info("Restoring original flash contents...")
         idf.esptool(*base, "--after", "hard_reset", "write_flash", "0", str(backup_file))
         info(f"Original firmware restored (backup kept at {backup_file}).")
+    elif rc == RC_OK and args.erase_updater:
+        info(f"Erasing the updater from the ESP32-P4 flash (0x0-{hex(UPDATER_FLASH_SPAN)})...")
+        rc_erase, _ = idf.esptool(*base, "--after", "hard_reset", "erase_region", "0",
+                                  hex(UPDATER_FLASH_SPAN), check=False)
+        if rc_erase == 0:
+            info("Updater erased. The P4 has no application now; flash your own application.")
+        else:
+            warn("Erasing the updater failed; it is still on the board. Flash your own application "
+                 "over it.")
     else:
+        if args.erase_updater:
+            info("The update did not fully succeed, so the updater was kept on the board.")
         info("The board is still running the updater firmware; flash your own application now.")
 
     sys.exit(0 if ok else 1)
@@ -778,6 +791,12 @@ def interactive(args, idf_probe) -> None:
             "(Recommended if you want to keep your existing application. Not possible with flash "
             "encryption enabled.)", True)
 
+    if not args.build_only and not args.backup and args.erase_updater is None:
+        args.erase_updater = ask_yes_no(
+            "Erase the updater from the ESP32-P4 flash once the update has succeeded?\n"
+            "(Otherwise the board keeps running the updater until you flash your own application.)",
+            False)
+
     print("\nSummary:")
     print(f"  Coprocessor : {COPROCESSORS[args.coprocessor]}, firmware {args.version}")
     print(f"  ESP32-P4    : {'pre-production (<v3.0)' if args.p4_rev == 'pre' else 'production (>=v3.0)'}")
@@ -789,6 +808,8 @@ def interactive(args, idf_probe) -> None:
     if not args.build_only:
         print(f"  Port        : {args.port}")
         print(f"  Backup      : {'yes, restore afterwards' if args.backup else 'no (existing app is lost)'}")
+        if not args.backup:
+            print(f"  Updater     : {'erase after a successful update' if args.erase_updater else 'keep on the board'}")
     if not ask_yes_no("Proceed?", True):
         sys.exit(0)
 
@@ -814,6 +835,12 @@ def main() -> None:
                     help="back up the P4 flash first and restore it afterwards")
     bk.add_argument("--no-backup", dest="backup", action="store_false",
                     help="do not back up; the existing P4 application will be lost")
+    er = ap.add_mutually_exclusive_group()
+    er.add_argument("--erase-updater", dest="erase_updater", action="store_true", default=None,
+                    help="without --backup: erase the updater from the P4 flash after a successful "
+                         "update")
+    er.add_argument("--keep-updater", dest="erase_updater", action="store_false",
+                    help="leave the updater on the P4 after the update (default without the wizard)")
     ap.add_argument("--force", action="store_true",
                     help="reflash even if the coprocessor already runs the chosen version")
     ap.add_argument("--build-only", action="store_true", help="only build, do not flash")

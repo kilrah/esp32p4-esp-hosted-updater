@@ -1,15 +1,39 @@
 # ESP32-P4 ESP-Hosted coprocessor updater
 
-Updates the Wi-Fi/BT coprocessor (**ESP32-C5** or **ESP32-C6**) of an ESP32-P4
-board that is connected through [ESP-Hosted](https://github.com/espressif/esp-hosted-mcu).
-It uses the prebuilt coprocessor firmware published at
-[esphome/esp-hosted-firmware](https://esphome.github.io/esp-hosted-firmware/).
+This is an attempt at creating a universal updater for the Wi-Fi coprocessor on ESP32-P4 boards.  
 
-The coprocessor is usually not reachable through USB. So this tool builds a
-small temporary firmware for the ESP32-P4. Once flashed, that firmware pushes
-the new image to the coprocessor over ESP-Hosted's OTA protocol. If you choose
-to, the tool backs up the P4's flash first and restores your own application
-afterwards.
+The [ESP-Hosted](https://github.com/espressif/esp-hosted-mcu) component that allows a P4 which
+has no Wi-Fi support of its own to use a separate ESP (usually C6 or more recently also C5 with
+5GHz Wi-Fi capability)
+for the wireless link usually through 4-bit SDIO requires both sides to be on at least the 
+same major version, and dev boards may be delivered with a different version than what the 
+application you intend to run on them requires. 
+The problem is that while the P4 will be wired to a USB port on the board the coprocessor 
+typically isn't, and reflashing it to an appropriate firmware requires having a serial 
+adapter and wiring it to the board's coprocessor UART that is usually provided on a header.  
+
+The P4 is however able to flash new coprocessor firmware through the ESP-Hosted link, so this
+tool builds a temporary firmware for the P4 that bundles the desired coprocessor firmware and
+flashes it on boot.
+
+By default it uses the prebuilt coprocessor firmwares published at
+[esphome/esp-hosted-firmware](https://esphome.github.io/esp-hosted-firmware/), but
+during development it turned out being "universal" is a bit more complicated, boards
+can use different P4 pins to connect to the coprocessor, and coprocessor partition layouts
+can differ. Notably ESP-Hosted 2.x and 3.x on a C5 use different C5 partition layouts, and
+on these going to 3.x on a board like the Waveshare ESP32-P4-NANO-WIFI6-DB that is 
+at the time of this writing (Dec 2026) shipped with a 2.x C5 firmware results in a bootloop
+because the firmware looks for the partition table at the wrong place for integrity validation.
+
+Unfortunately the P4 cannot know what the existing coprocessor partition layout is, and together with
+the fact that while most boards use one of ESP-Hosted's "standard" P4 -> coprocessor pinouts
+there are multiple of them this sadly means board profiles are required.
+
+This tool thus sets up a few of them, PRs are welcome to add new ones when necessary.  
+
+To deal with the C5 partition layout issue the board profile can specify the known layout
+of the board as delivered, and instead of using the "standard" builds from esphome it will
+instead locally build a coprocessor app that uses it to avoid the mismatch.  
 
 ## Requirements
 
@@ -33,7 +57,8 @@ It asks for:
 1. **Coprocessor**: ESP32-C5 or ESP32-C6.
 2. **Firmware version**, listed from the
    [C5](https://esphome.github.io/esp-hosted-firmware/manifest/esp32c5.json) /
-   [C6](https://esphome.github.io/esp-hosted-firmware/manifest/esp32c6.json) manifests.
+   [C6](https://esphome.github.io/esp-hosted-firmware/manifest/esp32c6.json) manifests
+   or what can be built locally when applicable.
 3. **ESP32-P4 silicon revision**:
    - *production*, revision v3.0 or newer (most boards sold since 2025);
    - *pre-production*, revision below v3.0 (v0.x/v1.x). This sets
@@ -44,12 +69,14 @@ It asks for:
 5. **Serial port**.
 6. **Backup/restore**: whether to save the P4 flash first and restore it
    when done.
+7. **Erase the updater** (only without backup): whether to erase the updater
+   from the P4 flash once the update has succeeded.
 
 Unattended (all options on the command line):
 
 ```sh
 python updater.py -c esp32c6 -v latest -r prod -b function-ev -p COM5 --backup
-python updater.py -c esp32c5 -v 3.1.0 -r pre -b custom --pins 18 19 14 15 16 17 54 -p /dev/ttyUSB0 --no-backup
+python updater.py -c esp32c5 -v 3.1.0 -r pre -b custom --pins 18 19 14 15 16 17 54 -p /dev/ttyUSB0 --no-backup --erase-updater
 ```
 
 Useful extras:
@@ -59,6 +86,7 @@ Useful extras:
 | `--list-versions -c esp32c6` | Show the available firmware versions |
 | `--list-boards` | Show the board presets |
 | `--build-only` | Build only, do not touch the board |
+| `--erase-updater` / `--keep-updater` | Without backup: erase the updater (first 4 MB of the P4 flash) after a successful update, or leave it running (default) |
 | `--force` | Reflash even if the coprocessor already runs that version |
 | `--host-gen auto\|2\|3` | ESP-Hosted host generation of the updater (see below; default `auto`) |
 | `--cp-layout eh2-c5\|eh3` | ESP32-C5 only: the ESP-Hosted generation the coprocessor shipped with, to install a version of the other generation (see below) |
@@ -77,10 +105,11 @@ Useful extras:
 | C6 | `p4-c6-core` | ESP32-P4 + C6 Core Board |
 | C6 | `p4-eye` | ESP32-P4-EYE |
 | C6 | `m5-tab5` | M5Stack Tab5 |
+| C6 | `waveshare-nano` | Waveshare ESP32-P4-NANO (same wiring as `p4x-function-ev`) |
 | C5 | `p4x-function-ev` | ESP32-P4X-Function-EV-Board (on-board C5) |
 | C5 | `function-ev` | ESP32-P4-Function-EV-Board with a C5 module |
 | C5 | `p4-c5-core` | ESP32-P4 + C5 Core Board |
-| C5 | `waveshare-nano-wifi6` | Waveshare ESP32-P4-NANO-WIFI6-DB (same wiring as `p4x-function-ev`; 3.x firmware built locally, see below) |
+| C5 | `waveshare-nano-wifi6-db` | Waveshare ESP32-P4-NANO-WIFI6-DB (same wiring as `p4x-function-ev`; 3.x firmware built locally, see below) |
 | any | `custom` | `--pins CLK CMD D0 D1 D2 D3 RESET` (SDIO slot 1, 4-bit) |
 
 Many third-party boards copy the Function-EV-Board wiring
@@ -100,21 +129,29 @@ Many third-party boards copy the Function-EV-Board wiring
    stops there. Otherwise it streams the image with
    `esp_hosted_cp_ota_begin/write/end`, activates it and restarts. It then
    reads the coprocessor's version back and reports the result over serial.
-6. With backup enabled, the original flash image is written back.
+6. With backup enabled, the original flash image is written back. Without
+   backup, and if you chose to, the updater is erased (`0x0`–`0x400000`) once
+   the update is verified. It is kept when the update failed or could not be
+   verified.
 
 ### Host generation
 
 The updater's ESP-Hosted host must be able to talk to the firmware the
 coprocessor runs **before** the update. Espressif documents the 3.x host as
 compatible with 2.x coprocessors, but not every board's 2.x coprocessor
-answers it. A 2.x host cannot talk to a 3.x coprocessor at all. So the
-updater can be built with either host (`--host-gen 2` or `3`). The default
-`auto` tries the 2.x host first and switches to 3.x if the coprocessor does
-not answer.
+answers it.  
+As per the docs a 2.x host cannot talk to a 3.x coprocessor at all
+although in practice it typically works even if it throws a bunch of errors
+during the update,
+the updater can be built with either host (`--host-gen 2` or `3`) to force a known
+version, the default `auto` tries the 2.x host first and switches to 3.x if 
+the coprocessor does not answer as a fallback.
 
-When an update crosses from 2.x to 3.x, the 2.x host cannot read the new
-version back. The tool then flashes the 3.x-host build once more, only to
-confirm the result.
+If a 2.x host cannot read the new version back the tool then flashes 
+the 3.x-host build once more, only to confirm the result.
+
+Neither of those issues were obeserved in practice using a Waveshare ESP32-P4-NANO-WIFI6-DB,
+so tho workarounds haven't been tested.
 
 ### Local coprocessor builds
 
@@ -157,7 +194,7 @@ The wizard asks this for C5 boards. The stock tables are in
 
 #### Other layouts
 
-The `waveshare-nano-wifi6` preset handles this automatically. Its C5 shipped with
+The `waveshare-nano-wifi6-db` preset handles this automatically. Its C5 shipped with
 2.x and keeps the stock 2.x table at 0xC000: 2.x versions use the prebuilt
 images, and 3.x versions are built locally for that table. For another board, pass
 the coprocessor's partition CSV and table offset:
@@ -169,7 +206,9 @@ python updater.py -c esp32c5 -v 3.1.0 -b custom --pins ... \
 
 To get the CSV, read the table from the coprocessor's flash over its UART (see
 the recovery steps below) and convert it with ESP-IDF's
-`components/partition_table/gen_esp32part.py table.bin table.csv`.
+`components/partition_table/gen_esp32part.py table.bin table.csv`.  
+You can also use [ESPConnect](https://thelastoutpostworkshop.github.io/ESPConnect/),
+go to the `Partitions` tab, clicking `ESP32 partition builder` and then `Download CSV`from there.
 
 - Every version in the manifests can be built: 2.x, and 3.x from 3.0.6 on (3.0.0–3.0.5
   have no coprocessor example; the same limit as esphome's CI).
@@ -184,9 +223,7 @@ the recovery steps below) and convert it with ESP-IDF's
 - **Partition table offset**: the OTA replaces only the coprocessor's
   application. Its bootloader and partition table stay as they are. The
   prebuilt images read the partition table at `0x8000`, except the ESP32-C5
-  2.x images, which read it at `0xC000`. Some boards ship their coprocessor
-  with the table elsewhere; the Waveshare ESP32-P4-NANO-WIFI6-DB (C5, shipped
-  with 2.x) has it at `0xC000`. After an update, such a
+  2.x images, which read it at `0xC000`. After an update, such a
   coprocessor aborts at boot with `No MD5 found in partition table` and
   reboots in a loop. The P4 then sees the SDIO card but never gets a reply
   (`bring-up timed out` / `NOCONN`). The tool avoids this by building the
@@ -195,16 +232,10 @@ the recovery steps below) and convert it with ESP-IDF's
   (or answer the wizard's question). Otherwise the tool warns you, and the
   recovery steps are below.
 
-- **Host/coprocessor compatibility**: your application's ESP-Hosted host
-  component must suit the coprocessor version you install. A host built with
-  ESP-Hosted 2.x will talk to a 3.x coprocessor but will report a major
-  version mismatch in the boot log and will likely cause intermittent and
-  unpredicatble Wi-Fi issues / timeouts. Install a 2.12.x
-  firmware for such applications, or move the application to ESP-Hosted 3.x.
 - Backup/restore copies the raw flash. It does not work with flash encryption
   enabled, and it needs enough disk space for the whole flash (16–32 MB).
-- Without backup, the P4 keeps running the updater afterwards. Flash your
-  application again when done.
+- Without backup, the P4 keeps running the updater afterwards, unless you
+  chose to erase it. Either way, flash your application again when done.
 - Boards that connect the coprocessor over SPI/UART instead of SDIO need
   `--sdkconfig-extra` with the matching `CONFIG_ESP_HOSTED_*` transport options.
 
