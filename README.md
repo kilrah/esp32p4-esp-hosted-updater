@@ -243,29 +243,17 @@ go to the `Partitions` tab, clicking `ESP32 partition builder` and then `Downloa
 - Boards that connect the coprocessor over SPI/UART instead of SDIO need
   `--sdkconfig-extra` with the matching `CONFIG_ESP_HOSTED_*` transport options.
 
-## Recovering a bootlooping coprocessor
+## Recovering a bootlooping coprocessor, a.k.a what you'd need to do without this tool
 
-For a coprocessor that bootloops because of the partition table offset,
-as above. If the board has a local build (see above), the quickest fix is to
-flash its `.factory.bin` from `work/cp-builds/` at `0x0` with `BOOT` held.
-Otherwise, repair it in place: You need access to the coprocessor's own UART (Waveshare NANO:
-`C5_U0TXD`/`C5_U0RXD`/`C5_BOOT` on the expansion header) and a USB-UART
+You need access to the coprocessor's own UART and BOOT pins (e.g. Waveshare NANO:
+`C6_U0TXD`/`C6_U0RXD`/`C6_IO9` on the expansion header plus a ground pin) and a USB-UART
 adapter.
 
-1. Put the coprocessor in download mode: hold `BOOT` low and reset it.
-2. Find the table's real offset. Read the first 128 KB and look for the
-   partition table magic `AA 50` at the start of a 4 KB sector:
-   ```sh
-   python -m esptool --chip esp32c5 -p PORT --before no-reset read-flash 0 0x20000 head.bin
-   ```
-3. Check that `0x8000`–`0x8FFF` is still erased (all `FF`) and that the
-   bootloader at `0x2000` ends before `0x8000`. Then write a copy of the
-   table (`0xC00` bytes from the offset found above) to `0x8000`:
-   ```sh
-   python -m esptool --chip esp32c5 -p PORT --before no-reset write-flash 0x8000 table.bin
-   ```
-4. Release `BOOT` and reset. The bootloader keeps using its own table; the
-   new firmware finds an identical copy at `0x8000`.
+1. Put the coprocessor in download mode: hold `BOOT` low and reset it/apply board power.
+2. Download the appropriate coprocessor firmware from [this page](https://esphome.github.io/esp-hosted-firmware/),
+   making sure to take the one with **.factory** in the filename
+3. Flash it at `0x0`, the easiest is to use [ESPConnect](https://thelastoutpostworkshop.github.io/ESPConnect/).
+4. Release `BOOT` and reset. 
 
 ## Layout
 
